@@ -1,0 +1,5 @@
+{
+  "name": "Nexus App Maker",
+  "description": "A professional prompt-to-app generator that creates React Native Expo projects ready for Android APK compilation and GitHub publishing.",
+  "requestFramePermissions": []
+}
