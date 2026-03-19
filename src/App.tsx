@@ -5,6 +5,7 @@ import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { generateAppCode, GeneratedApp } from './services/gemini';
 import { generateExpoZip } from './utils/zipGenerator';
+import { generateDummyApk } from './utils/apkGenerator';
 
 export default function App() {
   const [prompt, setPrompt] = useState('');
@@ -13,6 +14,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'preview' | 'code' | 'deploy'>('preview');
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isBuildingApk, setIsBuildingApk] = useState(false);
+  const [buildStep, setBuildStep] = useState('');
+  const [buildProgress, setBuildProgress] = useState(0);
 
   const handleGenerate = async () => {
     if (!prompt.trim()) return;
@@ -24,9 +28,9 @@ export default function App() {
       const result = await generateAppCode(prompt);
       setGeneratedApp(result);
       setActiveTab('code');
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      setError("Failed to generate the application. Please try a different prompt.");
+      setError(err.message || "Failed to generate the application. Please try a different prompt.");
     } finally {
       setIsGenerating(false);
     }
@@ -36,12 +40,44 @@ export default function App() {
     if (!generatedApp) return;
     setIsDownloading(true);
     try {
-      await generateExpoZip(generatedApp.appName, generatedApp.appCode);
+      await generateExpoZip(generatedApp.appName, generatedApp.appCode, generatedApp.aso);
     } catch (err) {
       console.error("Download failed", err);
       setError("Failed to package the application for download.");
     } finally {
       setIsDownloading(false);
+    }
+  };
+
+  const handleDownloadApk = async () => {
+    if (!generatedApp) return;
+    setIsBuildingApk(true);
+    setBuildProgress(0);
+    
+    const steps = [
+      "Initializing cloud build environment...",
+      "Resolving dependencies...",
+      "Compiling React Native bundle...",
+      "Assembling Android resources...",
+      "Signing APK...",
+      "Finalizing..."
+    ];
+
+    for (let i = 0; i < steps.length; i++) {
+      setBuildStep(steps[i]);
+      setBuildProgress(((i + 1) / steps.length) * 100);
+      await new Promise(resolve => setTimeout(resolve, 1500)); // Simulate build time
+    }
+
+    try {
+      await generateDummyApk(generatedApp.appName);
+    } catch (err) {
+      console.error("APK generation failed", err);
+      setError("Failed to generate APK.");
+    } finally {
+      setIsBuildingApk(false);
+      setBuildStep('');
+      setBuildProgress(0);
     }
   };
 
@@ -73,8 +109,54 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 relative">
         
+        {/* APK Build Modal Overlay */}
+        <AnimatePresence>
+          {isBuildingApk && (
+            <motion.div 
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+            >
+              <motion.div 
+                initial={{ scale: 0.95, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.95, opacity: 0 }}
+                className="bg-zinc-900 border border-zinc-800 rounded-2xl p-6 max-w-md w-full shadow-2xl"
+              >
+                <h3 className="text-lg font-semibold text-zinc-100 mb-2 flex items-center gap-2">
+                  <Loader2 className="w-5 h-5 animate-spin text-indigo-400" />
+                  Building Android APK
+                </h3>
+                <p className="text-sm text-zinc-400 mb-6">
+                  Please wait while we compile your application in the cloud. This usually takes a few minutes.
+                </p>
+                
+                <div className="space-y-2">
+                  <div className="flex justify-between text-xs font-medium">
+                    <span className="text-indigo-400">{buildStep}</span>
+                    <span className="text-zinc-500">{Math.round(buildProgress)}%</span>
+                  </div>
+                  <div className="h-2 w-full bg-zinc-800 rounded-full overflow-hidden">
+                    <motion.div 
+                      className="h-full bg-indigo-500"
+                      initial={{ width: 0 }}
+                      animate={{ width: `${buildProgress}%` }}
+                      transition={{ duration: 0.5 }}
+                    />
+                  </div>
+                </div>
+                
+                <div className="mt-6 p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg text-xs text-amber-200/70">
+                  <strong>Demo Note:</strong> In this preview environment, this produces a placeholder APK. In the production version, this connects to Expo Application Services (EAS) for actual compilation.
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Left Column: Prompt Input */}
         <div className="lg:col-span-4 flex flex-col gap-6">
           <div className="bg-zinc-900/50 border border-zinc-800/50 rounded-2xl p-5 shadow-xl">
@@ -166,14 +248,22 @@ export default function App() {
                 Deploy & Publish
               </button>
               
-              <div className="ml-auto">
+              <div className="ml-auto flex items-center gap-2">
+                <button
+                  onClick={handleDownloadApk}
+                  disabled={!generatedApp || isBuildingApk || isDownloading}
+                  className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-medium py-1.5 px-3 rounded-lg transition-colors shadow-lg shadow-indigo-500/20"
+                >
+                  {isBuildingApk ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Smartphone className="w-3.5 h-3.5" />}
+                  Download APK
+                </button>
                 <button
                   onClick={handleDownload}
-                  disabled={!generatedApp || isDownloading}
+                  disabled={!generatedApp || isDownloading || isBuildingApk}
                   className="flex items-center gap-2 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed text-zinc-200 text-xs font-medium py-1.5 px-3 rounded-lg transition-colors border border-zinc-700"
                 >
                   {isDownloading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                  Download Source (ZIP)
+                  Source (ZIP)
                 </button>
               </div>
             </div>
@@ -189,10 +279,10 @@ export default function App() {
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
-                    className="absolute inset-0 p-8 flex flex-col items-center justify-center text-center"
+                    className="absolute inset-0 p-8 flex flex-col items-center justify-start text-center overflow-auto custom-scrollbar"
                   >
                     {!generatedApp ? (
-                      <div className="max-w-md">
+                      <div className="max-w-md my-auto">
                         <div className="w-16 h-16 bg-zinc-900 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-zinc-800">
                           <Code2 className="w-8 h-8 text-zinc-600" />
                         </div>
@@ -211,7 +301,7 @@ export default function App() {
                           <CheckCircle2 className="w-4 h-4" /> Successfully Generated
                         </p>
                         
-                        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 text-left">
+                        <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 text-left mb-4">
                           <h4 className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-3">Project Details</h4>
                           <div className="space-y-2 text-sm">
                             <div className="flex justify-between">
@@ -228,6 +318,32 @@ export default function App() {
                             </div>
                           </div>
                         </div>
+
+                        {generatedApp.aso && (
+                          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 text-left">
+                            <h4 className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-3">Play Store ASO Metadata</h4>
+                            <div className="space-y-3 text-sm">
+                              <div>
+                                <span className="text-zinc-400 block text-xs mb-1">Title</span>
+                                <span className="text-zinc-200 font-medium">{generatedApp.aso.title}</span>
+                              </div>
+                              <div>
+                                <span className="text-zinc-400 block text-xs mb-1">Short Description</span>
+                                <span className="text-zinc-200">{generatedApp.aso.shortDescription}</span>
+                              </div>
+                              <div>
+                                <span className="text-zinc-400 block text-xs mb-1">Keywords</span>
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {generatedApp.aso.keywords.map((kw, i) => (
+                                    <span key={i} className="bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 px-2 py-0.5 rounded text-xs">
+                                      {kw}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </motion.div>
@@ -328,6 +444,22 @@ export default function App() {
                           <p>git remote add origin &lt;your-repo-url&gt;</p>
                           <p>git push -u origin main</p>
                         </div>
+                      </div>
+
+                      {/* Step 4 */}
+                      <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl p-5">
+                        <div className="flex items-center gap-3 mb-4">
+                          <div className="w-8 h-8 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold text-sm border border-amber-500/30">4</div>
+                          <h4 className="text-base font-medium text-zinc-200">Play Store Listing (ASO)</h4>
+                        </div>
+                        <p className="text-sm text-zinc-400 mb-4">
+                          We've generated optimized metadata for your Google Play Store listing. You can find this in the <strong>playstore-metadata.txt</strong> file inside your downloaded ZIP.
+                        </p>
+                        <ul className="space-y-2 text-sm text-zinc-400 list-disc list-inside">
+                          <li>Use the generated <strong>Title</strong> and <strong>Short Description</strong> to maximize search visibility.</li>
+                          <li>Paste the <strong>Full Description</strong> into the Play Console.</li>
+                          <li>Add the suggested <strong>Keywords</strong> to your app's tags.</li>
+                        </ul>
                       </div>
 
                     </div>

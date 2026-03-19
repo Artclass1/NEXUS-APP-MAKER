@@ -1,12 +1,33 @@
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
 
-export const generateExpoZip = async (appName: string, appJsCode: string) => {
+export const generateExpoZip = async (appName: string, appJsCode: string, aso?: any) => {
   const zip = new JSZip();
   const slug = appName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
   // App.js
   zip.file("App.js", appJsCode);
+
+  // ASO Metadata
+  if (aso) {
+    const asoContent = `Google Play Store ASO Metadata
+==============================
+
+App Name: ${appName}
+
+Short Description (Max 80 chars):
+${aso.shortDescription}
+
+Full Description (Max 4000 chars):
+${aso.fullDescription}
+
+Keywords (Comma separated):
+${aso.keywords.join(', ')}
+
+---
+Pro Tip: Use these exact texts when filling out your Google Play Console store listing to maximize visibility and downloads.`;
+    zip.file("playstore-metadata.txt", asoContent);
+  }
 
   // package.json
   const packageJson = {
